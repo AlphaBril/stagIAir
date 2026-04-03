@@ -1,0 +1,23 @@
+shell.nix
+.direnv
+.envrc
+
+# Build output
+out/
+
+# Dependencies
+node_modules/
+
+# pnpm
+.npm-global/
+
+# VS Code extension package
+*.vsix
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+!.vscode/launch.json
