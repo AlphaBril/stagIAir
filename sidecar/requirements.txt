@@ -1,0 +1,6 @@
+onnx-asr[cpu,hub]
+onnxruntime-genai
+olive-ai
+numpy>=1.22.4
+fastapi>=0.110
+uvicorn[standard]>=0.29

@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>StagIAire Sidecar Tester</title>
+<style>
+  :root { --bg: #1e1e2e; --surface: #313244; --text: #cdd6f4; --accent: #89b4fa; --red: #f38ba8; --green: #a6e3a1; --yellow: #f9e2af; --border: #45475a; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'SF Mono', 'Fira Code', monospace; background: var(--bg); color: var(--text); padding: 2rem; max-width: 860px; margin: 0 auto; }
+  h1 { font-size: 1.4rem; margin-bottom: 1.5rem; color: var(--accent); }
+  h2 { font-size: 1rem; margin-bottom: 0.5rem; color: var(--yellow); }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; margin-bottom: 1rem; }
+
+  label { display: block; font-size: 0.85rem; margin-bottom: 0.3rem; color: var(--text); opacity: 0.8; }
+  select, input { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 0.4rem 0.6rem; width: 100%; font-family: inherit; font-size: 0.85rem; }
+
+  .row { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.5rem; }
+  .row > * { flex: 1; }
+
+  button { font-family: inherit; font-size: 0.85rem; padding: 0.5rem 1rem; border: none; border-radius: 4px; cursor: pointer; transition: opacity 0.15s; }
+  button:hover { opacity: 0.85; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .btn-health { background: var(--accent); color: var(--bg); }
+  .btn-record { background: var(--green); color: var(--bg); min-width: 160px; }
+  .btn-record.recording { background: var(--red); }
+  .btn-send { background: var(--yellow); color: var(--bg); }
+
+  .status-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 0.4rem; }
+  .status-dot.ok { background: var(--green); }
+  .status-dot.err { background: var(--red); }
+  .status-dot.unknown { background: var(--border); }
+
+  pre { background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 0.8rem; font-size: 0.8rem; overflow-x: auto; white-space: pre-wrap; word-break: break-word; max-height: 300px; overflow-y: auto; margin-top: 0.5rem; }
+
+  .level-meter { height: 6px; background: var(--border); border-radius: 3px; margin-top: 0.3rem; overflow: hidden; }
+  .level-meter-fill { height: 100%; background: var(--green); width: 0%; transition: width 50ms; border-radius: 3px; }
+
+  .timer { font-size: 0.85rem; color: var(--yellow); min-width: 60px; text-align: right; }
+</style>
+</head>
+<body>
+
+<h1>StagIAire Sidecar Tester</h1>
+
+<!-- Config -->
+<div class="card">
+  <h2>Configuration</h2>
+  <div class="row">
+    <div>
+      <label for="sidecar-url">Sidecar URL</label>
+      <input id="sidecar-url" type="text" value="http://localhost:8978">
+    </div>
+    <div style="flex: 0 0 auto;">
+      <label>&nbsp;</label>
+      <button class="btn-health" onclick="checkHealth()">Check /health</button>
+    </div>
+  </div>
+  <div class="row">
+    <span class="status-dot unknown" id="health-dot"></span>
+    <span id="health-text" style="font-size:0.8rem; opacity:0.7;">Not checked yet</span>
+  </div>
+</div>
+
+<!-- Mic selection -->
+<div class="card">
+  <h2>Microphone</h2>
+  <label for="mic-select">Select input device</label>
+  <select id="mic-select"></select>
+  <div class="level-meter"><div class="level-meter-fill" id="level-fill"></div></div>
+</div>
+
+<!-- Record & send -->
+<div class="card">
+  <h2>Record & Test</h2>
+  <div class="row">
+    <button class="btn-record" id="btn-record" onclick="toggleRecord()">Hold to Record</button>
+    <span class="timer" id="timer">0.0s</span>
+  </div>
+  <div class="row" style="margin-top:0.5rem;">
+    <label for="endpoint-select">Endpoint</label>
+  </div>
+  <div class="row">
+    <select id="endpoint-select">
+      <option value="/audio">POST /audio (full pipeline: VAD → STT → Intent)</option>
+      <option value="/transcribe">POST /transcribe (STT only)</option>
+    </select>
+    <button class="btn-send" id="btn-send" disabled onclick="sendAudio()">Send</button>
+  </div>
+</div>
+
+<!-- Response -->
+<div class="card">
+  <h2>Response</h2>
+  <pre id="response">No response yet — record some audio and send it.</pre>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+let mediaStream = null;
+let audioContext = null;
+let analyserNode = null;
+let mediaRecorder = null;
+let recordedChunks = [];
+let pcmFloat32 = null;
+let isRecording = false;
+let timerInterval = null;
+let recordStart = 0;
+
+// ── Mic enumeration ──────────────────────────────────────────
+
+async function enumerateMics() {
+  // Need permission first to get labels
+  try {
+    const tempStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    tempStream.getTracks().forEach(t => t.stop());
+  } catch (e) {
+    $('response').textContent = 'Microphone permission denied: ' + e.message;
+    return;
+  }
+
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  const mics = devices.filter(d => d.kind === 'audioinput');
+  const select = $('mic-select');
+  select.innerHTML = '';
+  mics.forEach(mic => {
+    const opt = document.createElement('option');
+    opt.value = mic.deviceId;
+    opt.textContent = mic.label || `Mic (${mic.deviceId.slice(0, 8)}…)`;
+    select.appendChild(opt);
+  });
+
+  // Start monitoring the first mic
+  if (mics.length > 0) startMonitor(mics[0].deviceId);
+  select.addEventListener('change', () => startMonitor(select.value));
+}
+
+// ── Level meter ──────────────────────────────────────────────
+
+async function startMonitor(deviceId) {
+  if (mediaStream) mediaStream.getTracks().forEach(t => t.stop());
+  if (audioContext) audioContext.close();
+
+  audioContext = new AudioContext({ sampleRate: 16000 });
+  mediaStream = await navigator.mediaDevices.getUserMedia({
+    audio: { deviceId: { exact: deviceId }, sampleRate: 16000, channelCount: 1, echoCancellation: false, noiseSuppression: false }
+  });
+
+  const source = audioContext.createMediaStreamSource(mediaStream);
+  analyserNode = audioContext.createAnalyser();
+  analyserNode.fftSize = 512;
+  source.connect(analyserNode);
+
+  const buf = new Uint8Array(analyserNode.fftSize);
+  function tick() {
+    analyserNode.getByteTimeDomainData(buf);
+    let sum = 0;
+    for (let i = 0; i < buf.length; i++) sum += (buf[i] - 128) ** 2;
+    const rms = Math.sqrt(sum / buf.length);
+    const pct = Math.min(100, rms * 3);
+    $('level-fill').style.width = pct + '%';
+    requestAnimationFrame(tick);
+  }
+  tick();
+}
+
+// ── Recording ────────────────────────────────────────────────
+
+function toggleRecord() {
+  isRecording ? stopRecord() : startRecord();
+}
+
+async function startRecord() {
+  const deviceId = $('mic-select').value;
+  if (!deviceId) return;
+
+  // Create a fresh stream for recording at 16kHz mono
+  const recStream = await navigator.mediaDevices.getUserMedia({
+    audio: { deviceId: { exact: deviceId }, sampleRate: 16000, channelCount: 1, echoCancellation: false, noiseSuppression: false }
+  });
+
+  const recCtx = new AudioContext({ sampleRate: 16000 });
+  const source = recCtx.createMediaStreamSource(recStream);
+  const processor = recCtx.createScriptProcessor(4096, 1, 1);
+
+  recordedChunks = [];
+  source.connect(processor);
+  processor.connect(recCtx.destination);
+
+  processor.onaudioprocess = (e) => {
+    const data = e.inputBuffer.getChannelData(0);
+    recordedChunks.push(new Float32Array(data));
+  };
+
+  isRecording = true;
+  recordStart = performance.now();
+  $('btn-record').textContent = 'Stop Recording';
+  $('btn-record').classList.add('recording');
+  $('btn-send').disabled = true;
+
+  timerInterval = setInterval(() => {
+    const elapsed = ((performance.now() - recordStart) / 1000).toFixed(1);
+    $('timer').textContent = elapsed + 's';
+  }, 100);
+
+  // Store refs for cleanup
+  $('btn-record')._recStream = recStream;
+  $('btn-record')._recCtx = recCtx;
+  $('btn-record')._processor = processor;
+  $('btn-record')._source = source;
+}
+
+function stopRecord() {
+  clearInterval(timerInterval);
+  isRecording = false;
+  $('btn-record').textContent = 'Hold to Record';
+  $('btn-record').classList.remove('recording');
+
+  const btn = $('btn-record');
+  if (btn._processor) btn._processor.disconnect();
+  if (btn._source) btn._source.disconnect();
+  if (btn._recStream) btn._recStream.getTracks().forEach(t => t.stop());
+  if (btn._recCtx) btn._recCtx.close();
+
+  // Concatenate all chunks into one Float32Array
+  const totalLen = recordedChunks.reduce((acc, c) => acc + c.length, 0);
+  pcmFloat32 = new Float32Array(totalLen);
+  let offset = 0;
+  for (const chunk of recordedChunks) {
+    pcmFloat32.set(chunk, offset);
+    offset += chunk.length;
+  }
+
+  const durationSec = (pcmFloat32.length / 16000).toFixed(1);
+  $('timer').textContent = durationSec + 's';
+  $('btn-send').disabled = false;
+  $('response').textContent = `Recorded ${durationSec}s of audio (${pcmFloat32.length} samples). Ready to send.`;
+}
+
+// ── Health check ─────────────────────────────────────────────
+
+async function checkHealth() {
+  const url = $('sidecar-url').value.replace(/\/+$/, '');
+  const dot = $('health-dot');
+  const txt = $('health-text');
+  try {
+    const res = await fetch(url + '/health');
+    const data = await res.json();
+    dot.className = 'status-dot ' + (data.ready ? 'ok' : 'err');
+    txt.textContent = JSON.stringify(data);
+  } catch (e) {
+    dot.className = 'status-dot err';
+    txt.textContent = 'Error: ' + e.message;
+  }
+}
+
+// ── Send audio ───────────────────────────────────────────────
+
+async function sendAudio() {
+  if (!pcmFloat32) return;
+
+  const url = $('sidecar-url').value.replace(/\/+$/, '');
+  const endpoint = $('endpoint-select').value;
+  const pre = $('response');
+
+  // Convert Float32Array to base64
+  const bytes = new Uint8Array(pcmFloat32.buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  const b64 = btoa(binary);
+
+  pre.textContent = `Sending ${pcmFloat32.length} samples to ${endpoint}…`;
+  $('btn-send').disabled = true;
+
+  const t0 = performance.now();
+  try {
+    const res = await fetch(url + endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pcm_base64: b64, sample_rate: 16000 }),
+    });
+    const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
+    const data = await res.json();
+    pre.textContent = `HTTP ${res.status} — ${elapsed}s round-trip\n\n${JSON.stringify(data, null, 2)}`;
+  } catch (e) {
+    pre.textContent = 'Error: ' + e.message;
+  } finally {
+    $('btn-send').disabled = false;
+  }
+}
+
+// ── Init ─────────────────────────────────────────────────────
+enumerateMics();
+</script>
+
+</body>
+</html>

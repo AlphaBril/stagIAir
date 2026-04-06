@@ -1,0 +1,8 @@
+services:
+  sidecar:
+    build:
+      context: ./sidecar
+      dockerfile: Dockerfile
+    ports:
+      - "8978:8978"
+    restart: unless-stopped

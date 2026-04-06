@@ -22,6 +22,17 @@
       {
         "command": "stagia.askIntern",
         "title": "StagIAire: Ask Intern"
+      },
+      {
+        "command": "stagia.toggleVoice",
+        "title": "StagIAire: Toggle Voice Input"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "stagia.toggleVoice",
+        "key": "ctrl+shift+v",
+        "mac": "cmd+shift+v"
       }
     ],
     "configuration": {
@@ -52,6 +63,21 @@
           "type": "string",
           "default": "",
           "description": "Custom endpoint URL (useful for Ollama or proxied APIs)."
+        },
+        "stagiaire.voice.sidecarPort": {
+          "type": "number",
+          "default": 8978,
+          "description": "Port the sidecar HTTP server listens on."
+        },
+        "stagiaire.voice.sttModel": {
+          "type": "string",
+          "default": "nemo-parakeet-tdt-0.6b-v3",
+          "description": "STT model name baked into the sidecar Docker image."
+        },
+        "stagiaire.voice.intentModel": {
+          "type": "string",
+          "default": "onnx-community/Qwen2.5-0.5B-Instruct",
+          "description": "Intent model baked into the sidecar Docker image."
         }
       }
     }

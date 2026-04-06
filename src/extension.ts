@@ -7,6 +7,9 @@
 
 import * as vscode from "vscode";
 import { registerAskInternCommand } from "./commands/askIntern";
+import { VoiceService } from "./voice/service";
+
+let voiceService: VoiceService | undefined;
 
 /**
  * Called by VS Code when the extension is activated.
@@ -19,6 +22,23 @@ export function activate(context: vscode.ExtensionContext): void {
   // Register the main "ask the intern" command
   registerAskInternCommand(context, outputChannel);
 
+  // Voice service — manages sidecar + mic capture
+  voiceService = new VoiceService(context, outputChannel);
+  context.subscriptions.push(voiceService);
+
+  // Toggle voice listening command
+  context.subscriptions.push(
+    vscode.commands.registerCommand("stagia.toggleVoice", async () => {
+      try {
+        await voiceService?.toggle();
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        vscode.window.showErrorMessage(`StagIAire voice: ${message}`);
+        outputChannel.appendLine(`[voice] toggle error: ${message}`);
+      }
+    }),
+  );
+
   outputChannel.appendLine("StagIAire is ready.");
 }
 
@@ -27,5 +47,6 @@ export function activate(context: vscode.ExtensionContext): void {
  * Clean-up happens here (connections, listeners, etc.).
  */
 export function deactivate(): void {
-  // Nothing to dispose for now — future: close AI connections, stop STT stream.
+  voiceService?.dispose();
+  voiceService = undefined;
 }
