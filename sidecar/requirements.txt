@@ -1,5 +1,6 @@
 onnx-asr[cpu,hub]
-llama-cpp-python
+transformers
+optimum[onnxruntime]
 huggingface-hub
 numpy>=1.22.4
 fastapi>=0.110

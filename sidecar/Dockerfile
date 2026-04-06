@@ -2,10 +2,9 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-# System deps: libgomp for onnxruntime, git for HF, build tools for llama-cpp-python
+# System deps: libgomp for onnxruntime, git for HF operations
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends \
-        libgomp1 git build-essential cmake && \
+    apt-get install -y --no-install-recommends libgomp1 git && \
     rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .

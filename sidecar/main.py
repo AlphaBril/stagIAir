@@ -28,7 +28,7 @@ from intent import IntentEngine
 from vad import VadEngine
 
 DEFAULT_STT_MODEL = "nemo-parakeet-tdt-0.6b-v3"
-DEFAULT_INTENT_MODEL = "Qwen/Qwen2.5-0.5B-Instruct-GGUF"
+DEFAULT_INTENT_MODEL = "MoritzLaurer/multilingual-MiniLMv2-L6-mnli-xnli"
 DEFAULT_MODELS_DIR = "/models"
 DEFAULT_PORT = 8978
 
